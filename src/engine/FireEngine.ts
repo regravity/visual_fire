@@ -6,6 +6,8 @@ import {
 } from './fireShaders';
 import { FireParamSnapshot } from './FireAudioEngine';
 
+export type ArrowDirection = 'up' | 'down' | 'left' | 'right';
+
 interface FBO {
   fb: WebGLFramebuffer;
   tex: WebGLTexture;
@@ -24,6 +26,10 @@ interface WanderingParam {
 
 function randRange(min: number, max: number): number {
   return min + Math.random() * (max - min);
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
 }
 
 export class RealisticFireEngine {
@@ -48,26 +54,31 @@ export class RealisticFireEngine {
   private seed = Math.random() * 100;
   private paused = false;
 
-  // Click impulse state
+  // Click / arrow flare impulse state
   private impulseX = 0.5;
-  private impulseY = 0.35;
+  private impulseY = 0.32;
   private impulseAmt = 0;
 
-  // Autonomous ultra-slowly wandering fire parameters (gradual meditative evolution over tens of seconds)
+  // 18 diverse physical & optical campfire parameters (all preserve authentic natural fire color)
   private params: Record<string, WanderingParam> = {
-    height:     { value: 0.86, target: 0.88, min: 0.60, max: 1.10, lerpRate: 0.065, timer: 14.0, minHold: 12.0, maxHold: 28.0 },
-    width:      { value: 0.58, target: 0.60, min: 0.36, max: 0.88, lerpRate: 0.055, timer: 18.0, minHold: 14.0, maxHold: 32.0 },
-    wind:       { value: 0.04, target: -0.10, min: -0.44, max: 0.44, lerpRate: 0.080, timer: 15.0, minHold: 11.0, maxHold: 26.0 },
-    turbulence: { value: 0.90, target: 0.96, min: 0.58, max: 1.28, lerpRate: 0.068, timer: 16.0, minHold: 12.0, maxHold: 30.0 },
-    speed:      { value: 1.02, target: 1.06, min: 0.78, max: 1.38, lerpRate: 0.058, timer: 20.0, minHold: 15.0, maxHold: 34.0 },
-    intensity:  { value: 1.06, target: 1.08, min: 0.84, max: 1.28, lerpRate: 0.072, timer: 13.0, minHold: 11.0, maxHold: 25.0 },
-    embers:     { value: 1.35, target: 1.48, min: 0.90, max: 2.05, lerpRate: 0.062, timer: 17.0, minHold: 12.0, maxHold: 28.0 },
-    smoke:      { value: 0.34, target: 0.38, min: 0.14, max: 0.58, lerpRate: 0.048, timer: 22.0, minHold: 16.0, maxHold: 38.0 },
-    blueBase:   { value: 0.32, target: 0.36, min: 0.08, max: 0.54, lerpRate: 0.052, timer: 21.0, minHold: 15.0, maxHold: 36.0 },
-    warmth:     { value: 0.02, target: 0.04, min: -0.10, max: 0.14, lerpRate: 0.045, timer: 24.0, minHold: 18.0, maxHold: 42.0 },
-    bloom:      { value: 0.72, target: 0.76, min: 0.48, max: 1.04, lerpRate: 0.055, timer: 19.0, minHold: 14.0, maxHold: 32.0 },
-    trail:      { value: 0.24, target: 0.26, min: 0.14, max: 0.36, lerpRate: 0.050, timer: 20.0, minHold: 15.0, maxHold: 34.0 },
-    haze:       { value: 0.65, target: 0.70, min: 0.32, max: 1.05, lerpRate: 0.055, timer: 18.0, minHold: 14.0, maxHold: 32.0 },
+    height:     { value: 0.88, target: 0.90, min: 0.55, max: 1.18, lerpRate: 0.068, timer: 14.0, minHold: 11.0, maxHold: 26.0 },
+    width:      { value: 0.58, target: 0.60, min: 0.36, max: 0.88, lerpRate: 0.056, timer: 18.0, minHold: 14.0, maxHold: 32.0 },
+    wind:       { value: 0.03, target: -0.08, min: -0.50, max: 0.50, lerpRate: 0.085, timer: 15.0, minHold: 10.0, maxHold: 24.0 },
+    gust:       { value: 0.38, target: 0.48, min: 0.05, max: 1.00, lerpRate: 0.065, timer: 16.0, minHold: 12.0, maxHold: 28.0 },
+    turbulence: { value: 0.92, target: 0.98, min: 0.50, max: 1.45, lerpRate: 0.070, timer: 16.0, minHold: 12.0, maxHold: 28.0 },
+    vortex:     { value: 0.88, target: 0.96, min: 0.35, max: 1.35, lerpRate: 0.064, timer: 17.0, minHold: 12.0, maxHold: 30.0 },
+    licking:    { value: 0.86, target: 0.95, min: 0.35, max: 1.40, lerpRate: 0.066, timer: 15.0, minHold: 11.0, maxHold: 26.0 },
+    speed:      { value: 1.04, target: 1.08, min: 0.72, max: 1.48, lerpRate: 0.060, timer: 20.0, minHold: 14.0, maxHold: 32.0 },
+    intensity:  { value: 1.06, target: 1.10, min: 0.78, max: 1.35, lerpRate: 0.072, timer: 13.0, minHold: 11.0, maxHold: 25.0 },
+    flicker:    { value: 0.82, target: 0.92, min: 0.35, max: 1.35, lerpRate: 0.070, timer: 14.0, minHold: 10.0, maxHold: 24.0 },
+    coalGlow:   { value: 1.02, target: 1.08, min: 0.50, max: 1.45, lerpRate: 0.052, timer: 21.0, minHold: 15.0, maxHold: 36.0 },
+    embers:     { value: 1.38, target: 1.50, min: 0.75, max: 2.20, lerpRate: 0.064, timer: 17.0, minHold: 12.0, maxHold: 28.0 },
+    emberSize:  { value: 1.00, target: 1.06, min: 0.65, max: 1.45, lerpRate: 0.054, timer: 22.0, minHold: 16.0, maxHold: 36.0 },
+    swirl:      { value: 0.92, target: 1.02, min: 0.40, max: 1.45, lerpRate: 0.060, timer: 18.0, minHold: 13.0, maxHold: 30.0 },
+    smoke:      { value: 0.32, target: 0.36, min: 0.12, max: 0.62, lerpRate: 0.048, timer: 22.0, minHold: 16.0, maxHold: 38.0 },
+    bloom:      { value: 0.72, target: 0.76, min: 0.45, max: 1.05, lerpRate: 0.055, timer: 19.0, minHold: 14.0, maxHold: 32.0 },
+    trail:      { value: 0.24, target: 0.26, min: 0.12, max: 0.38, lerpRate: 0.050, timer: 20.0, minHold: 15.0, maxHold: 34.0 },
+    haze:       { value: 0.68, target: 0.74, min: 0.30, max: 1.15, lerpRate: 0.055, timer: 18.0, minHold: 14.0, maxHold: 32.0 },
   };
 
   constructor(canvas: HTMLCanvasElement) {
@@ -187,13 +198,93 @@ export class RealisticFireEngine {
     this.trailReady = false;
   }
 
+  private nudgeParam(key: string, deltaFraction: number, immediateRatio = 0.42): void {
+    const p = this.params[key];
+    if (!p) return;
+    const span = p.max - p.min;
+    const delta = span * deltaFraction;
+    p.target = clamp(p.target + delta, p.min, p.max);
+    p.value = clamp(p.value + delta * immediateRatio, p.min, p.max);
+    p.timer = randRange(p.minHold, p.maxHold);
+  }
+
+  /**
+   * Keyboard arrow key control:
+   * - Up / Down: stoke or calm fire intensity, height, coal glow, speed, embers
+   * - Left / Right: steer wind draft, gusts, swirl, turbulence, licking
+   * - Shift + Up / Down: adjust embers density, ember size, swirl, haze, bloom
+   * - Shift + Left / Right: adjust hearth width, vortex roll-up, licking, flicker, smoke
+   */
+  public nudgeByArrow(direction: ArrowDirection, shiftKey = false): void {
+    if (!shiftKey) {
+      if (direction === 'up') {
+        this.nudgeParam('height', 0.14);
+        this.nudgeParam('intensity', 0.13);
+        this.nudgeParam('coalGlow', 0.12);
+        this.nudgeParam('speed', 0.10);
+        this.nudgeParam('embers', 0.12);
+        this.nudgeParam('flicker', 0.08);
+        this.impulseX = 0.5 + (Math.random() - 0.5) * 0.18;
+        this.impulseY = 0.25;
+        this.impulseAmt = Math.min(1.0, this.impulseAmt + 0.35);
+      } else if (direction === 'down') {
+        this.nudgeParam('height', -0.14);
+        this.nudgeParam('intensity', -0.13);
+        this.nudgeParam('speed', -0.10);
+        this.nudgeParam('embers', -0.12);
+        this.nudgeParam('flicker', -0.08);
+        this.nudgeParam('coalGlow', -0.05);
+      } else if (direction === 'right') {
+        this.nudgeParam('wind', 0.14, 0.52);
+        this.nudgeParam('gust', 0.10);
+        this.nudgeParam('turbulence', 0.07);
+        this.nudgeParam('swirl', 0.08);
+        this.nudgeParam('licking', 0.06);
+      } else if (direction === 'left') {
+        this.nudgeParam('wind', -0.14, 0.52);
+        this.nudgeParam('gust', 0.10);
+        this.nudgeParam('turbulence', 0.07);
+        this.nudgeParam('swirl', 0.08);
+        this.nudgeParam('licking', 0.06);
+      }
+    } else {
+      if (direction === 'up') {
+        this.nudgeParam('embers', 0.16);
+        this.nudgeParam('emberSize', 0.14);
+        this.nudgeParam('swirl', 0.14);
+        this.nudgeParam('haze', 0.12);
+        this.nudgeParam('bloom', 0.10);
+        this.nudgeParam('trail', 0.10);
+      } else if (direction === 'down') {
+        this.nudgeParam('embers', -0.16);
+        this.nudgeParam('emberSize', -0.14);
+        this.nudgeParam('swirl', -0.14);
+        this.nudgeParam('haze', -0.12);
+        this.nudgeParam('bloom', -0.10);
+        this.nudgeParam('trail', -0.10);
+      } else if (direction === 'right') {
+        this.nudgeParam('width', 0.14);
+        this.nudgeParam('vortex', 0.14);
+        this.nudgeParam('licking', 0.14);
+        this.nudgeParam('flicker', 0.12);
+        this.nudgeParam('smoke', 0.12);
+      } else if (direction === 'left') {
+        this.nudgeParam('width', -0.14);
+        this.nudgeParam('vortex', -0.14);
+        this.nudgeParam('licking', -0.14);
+        this.nudgeParam('flicker', -0.12);
+        this.nudgeParam('smoke', -0.12);
+      }
+    }
+  }
+
   /**
    * Called on user click: immediately assigns fresh organic random target values
-   * across all fire parameters and triggers a physical flare / spark updraft at the click position.
+   * across all 18 physical campfire parameters and triggers a flare / spark updraft.
    */
   public triggerClickShift(normX: number, normY: number): void {
-    this.impulseX = Math.max(0.05, Math.min(0.95, normX));
-    this.impulseY = Math.max(0.05, Math.min(0.95, normY));
+    this.impulseX = clamp(normX, 0.05, 0.95);
+    this.impulseY = clamp(normY, 0.05, 0.95);
     this.impulseAmt = 1.0;
 
     for (const key of Object.keys(this.params)) {
@@ -205,9 +296,10 @@ export class RealisticFireEngine {
       p.target = next;
       p.timer = randRange(p.minHold, p.maxHold);
     }
-    this.params.wind.target = Math.max(
+    this.params.wind.target = clamp(
+      (normX - 0.5) * 0.85 + randRange(-0.2, 0.2),
       this.params.wind.min,
-      Math.min(this.params.wind.max, (normX - 0.5) * 0.8 + randRange(-0.2, 0.2))
+      this.params.wind.max
     );
   }
 
@@ -221,13 +313,18 @@ export class RealisticFireEngine {
       height: this.params.height.value,
       width: this.params.width.value,
       wind: this.params.wind.value,
+      gust: this.params.gust.value,
       turbulence: this.params.turbulence.value,
+      vortex: this.params.vortex.value,
+      licking: this.params.licking.value,
       speed: this.params.speed.value,
       intensity: this.params.intensity.value,
+      flicker: this.params.flicker.value,
+      coalGlow: this.params.coalGlow.value,
       embers: this.params.embers.value,
+      emberSize: this.params.emberSize.value,
+      swirl: this.params.swirl.value,
       smoke: this.params.smoke.value,
-      blueBase: this.params.blueBase.value,
-      warmth: this.params.warmth.value,
       impulseAmt: this.impulseAmt,
       impulseX: this.impulseX,
     };
@@ -238,7 +335,6 @@ export class RealisticFireEngine {
     if (!this.paused) {
       this.time += safeDt;
 
-      // Ultra-slow organic drift when idle; graceful boosted transition right after a click
       for (const key of Object.keys(this.params)) {
         const p = this.params[key];
         p.timer -= safeDt;
@@ -264,7 +360,7 @@ export class RealisticFireEngine {
     gl.bindVertexArray(this.vao);
     gl.viewport(0, 0, this.width, this.height);
 
-    // Pass 1: Volumetric Realistic Fire -> sceneFBO
+    // Pass 1: Campfire Logs + Volumetric Realistic Fire -> sceneFBO
     const fp = this.fireProg;
     gl.useProgram(fp);
     gl.uniform2f(gl.getUniformLocation(fp, 'u_resolution'), this.width, this.height);
@@ -273,20 +369,24 @@ export class RealisticFireEngine {
     gl.uniform1f(gl.getUniformLocation(fp, 'u_height'), this.params.height.value);
     gl.uniform1f(gl.getUniformLocation(fp, 'u_width'), this.params.width.value);
     gl.uniform1f(gl.getUniformLocation(fp, 'u_wind'), this.params.wind.value);
+    gl.uniform1f(gl.getUniformLocation(fp, 'u_gust'), this.params.gust.value);
     gl.uniform1f(gl.getUniformLocation(fp, 'u_turbulence'), this.params.turbulence.value);
+    gl.uniform1f(gl.getUniformLocation(fp, 'u_vortex'), this.params.vortex.value);
+    gl.uniform1f(gl.getUniformLocation(fp, 'u_licking'), this.params.licking.value);
     gl.uniform1f(gl.getUniformLocation(fp, 'u_speed'), this.params.speed.value);
     gl.uniform1f(gl.getUniformLocation(fp, 'u_intensity'), this.params.intensity.value);
+    gl.uniform1f(gl.getUniformLocation(fp, 'u_flicker'), this.params.flicker.value);
+    gl.uniform1f(gl.getUniformLocation(fp, 'u_coalGlow'), this.params.coalGlow.value);
     gl.uniform1f(gl.getUniformLocation(fp, 'u_embers'), this.params.embers.value);
+    gl.uniform1f(gl.getUniformLocation(fp, 'u_emberSize'), this.params.emberSize.value);
+    gl.uniform1f(gl.getUniformLocation(fp, 'u_swirl'), this.params.swirl.value);
     gl.uniform1f(gl.getUniformLocation(fp, 'u_smoke'), this.params.smoke.value);
-    gl.uniform1f(gl.getUniformLocation(fp, 'u_blueBase'), this.params.blueBase.value);
-    gl.uniform1f(gl.getUniformLocation(fp, 'u_warmth'), this.params.warmth.value);
     gl.uniform2f(gl.getUniformLocation(fp, 'u_impulsePos'), this.impulseX, this.impulseY);
     gl.uniform1f(gl.getUniformLocation(fp, 'u_impulseAmt'), this.impulseAmt);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneFBO.fb);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    // Copy HDR fire into trailWrite for next frame's silky shutter persistence
     const trailRead = this.trailIdx === 0 ? this.trailA : this.trailB;
     const trailWrite = this.trailIdx === 0 ? this.trailB : this.trailA;
 

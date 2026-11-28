@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { FireAudioEngine } from './engine/FireAudioEngine';
-import { RealisticFireEngine } from './engine/FireEngine';
+import { ArrowDirection, RealisticFireEngine } from './engine/FireEngine';
 
 interface WebkitDocument extends Document {
   webkitFullscreenElement?: Element | null;
@@ -128,6 +128,30 @@ export const App: React.FC = () => {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const arrowMap: Record<string, ArrowDirection> = {
+        ArrowUp: 'up',
+        ArrowDown: 'down',
+        ArrowLeft: 'left',
+        ArrowRight: 'right',
+      };
+      const arrowDir = arrowMap[e.key];
+      if (arrowDir) {
+        e.preventDefault();
+        engine.nudgeByArrow(arrowDir, e.shiftKey);
+        if (!audio.isRunning()) {
+          void audio.unlock().then((ok) => {
+            if (ok) {
+              setAudioActive(true);
+              audio.triggerArrowCue(arrowDir);
+            }
+          });
+        } else {
+          audio.triggerArrowCue(arrowDir);
+        }
+        return;
+      }
+
       if (e.code === 'Space') {
         e.preventDefault();
         const paused = engine.togglePause();
